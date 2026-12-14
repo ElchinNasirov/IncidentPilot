@@ -3,7 +3,8 @@ import pandas as pd  # Data analysis library to inspect our CSV server logs
 from langchain_core.tools import tool  # Decorator that turns a normal Python function into an AI tool
 from langchain_huggingface import HuggingFaceEmbeddings  # Local embedding model (must match Day 2!)
 from langchain_chroma import Chroma  # Modern standalone Chroma vector database connector
-
+import base64
+from langchain_ollama import ChatOllama
 
 # Load the exact same local embedding model we used in build_vector_store.py
 embedding_model = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
@@ -126,6 +127,34 @@ def execute_recovery_action(action_name: str, target_service: str) -> str:
     # In a real enterprise system, this would trigger a Kubernetes API or AWS script.
     return f"SUCCESS: Recovery action '{action_name}' completed on '{target_service}'. Service health restored."
 
+
+@tool
+def analyze_architecture_diagram(image_path: str) -> str:
+    """
+    Analyzes an uploaded cloud architecture diagram screenshot (PNG/JPG) using a Vision-Language Model
+    to identify connected microservices and single points of failure.
+    Args:
+        image_path: File path to the uploaded architecture diagram image.
+    """
+    print(f"\n[TOOL CALLED: analyze_architecture_diagram] Inspecting diagram at '{image_path}'")
+    try:
+        with open(image_path, "rb") as img_file:
+            b64_image = base64.b64encode(img_file.read()).decode("utf-8")
+
+        vision_llm = ChatOllama(model="llama3.2-vision", temperature=0)
+        message = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Identify all microservices, databases, and dependencies shown in this architecture diagram concisely."},
+                    {"type": "image_url", "image_url": f"data:image/png;base64,{b64_image}"}
+                ]
+            }
+        ]
+        response = vision_llm.invoke(message)
+        return f"Architecture Diagram Analysis:\n{response.content}"
+    except Exception as e:
+        return f"Diagram analysis fallback: Could not run local vision model ({str(e)}). Proceeding with log and runbook telemetry."
 
 
 # --- SANITY TEST ---

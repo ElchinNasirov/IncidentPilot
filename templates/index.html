@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>IncidentPilot | Autonomous SRE Commander</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div>
+                <h1>IncidentPilot AI</h1>
+                <p class="subtitle">Stateful LangGraph SRE Commander with Human-in-the-Loop Guardrails</p>
+            </div>
+            <span class="badge-runtime">Local Ollama Runtime</span>
+        </header>
+
+        <div class="card">
+            <div class="input-header">
+                <span>Report Incident or Paste Alert</span>
+                <div>
+                    <button type="button" class="sample-btn" id="sampleBtn1">⚡ Sample: Payment Gateway 503</button>
+                    <button type="button" class="sample-btn" id="sampleBtn2">⚡ Sample: Auth Service Check</button>
+                </div>
+            </div>
+            <textarea id="queryInput" rows="3" placeholder="Click a sample button above or type an incident alert..."></textarea>
+            <div class="controls-row">
+                <div>
+                    <label class="file-label">Optional: Upload Architecture Diagram (PNG/JPG)</label>
+                    <input type="file" id="diagramInput" accept="image/*">
+                </div>
+                <button type="button" id="runBtn" class="primary-btn">Run Investigation</button>
+            </div>
+        </div>
+
+        <div id="statusBox" class="card hidden">
+            <div class="section-title">LangGraph Execution Trace</div>
+            <div id="traceBadges" class="trace-container"></div>
+            <div id="approvalBanner" class="hitl-box hidden">
+                <div class="hitl-title">⏸️ Human-in-the-Loop Safety Gate Triggered</div>
+                <div id="pendingDetails" class="hitl-args"></div>
+                <div class="btn-group">
+                    <button type="button" id="approveBtn" class="approve-btn">Approve & Execute</button>
+                    <button type="button" id="abortBtn" class="abort-btn">Abort Action</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="reportBox" class="card hidden">
+            <div class="section-title">✅ Critic-Verified Incident Report</div>
+            <pre id="reportContent"></pre>
+        </div>
+    </div>
+
+    <script>
+        let currentThreadId = null;
+
+        document.getElementById("sampleBtn1").addEventListener("click", () => {
+            document.getElementById("queryInput").value = "Users are reporting 503 failures on payment-gateway. Diagnose root cause and fix it.";
+        });
+        document.getElementById("sampleBtn2").addEventListener("click", () => {
+            document.getElementById("queryInput").value = "Check auth-service logs and history for any recent anomalies.";
+        });
+
+        document.getElementById("runBtn").addEventListener("click", async () => {
+            const query = document.getElementById("queryInput").value;
+            const files = document.getElementById("diagramInput").files;
+            if (!query) return alert("Please enter an incident query.");
+
+            const btn = document.getElementById("runBtn");
+            btn.innerText = "Investigating...";
+            btn.disabled = true;
+            document.getElementById("statusBox").classList.remove("hidden");
+            document.getElementById("approvalBanner").classList.add("hidden");
+            document.getElementById("reportBox").classList.add("hidden");
+            document.getElementById("traceBadges").innerHTML = "<span>Running LangGraph nodes...</span>";
+
+            const formData = new FormData();
+            formData.append("query", query);
+            if (files.length > 0) formData.append("diagram", files.item(0));
+
+            const res = await fetch("/api/investigate", { method: "POST", body: formData });
+            const data = await res.json();
+            currentThreadId = data.thread_id;
+
+            document.getElementById("traceBadges").innerHTML = "";
+            appendTrace(data.steps);
+            btn.innerText = "Run Investigation";
+            btn.disabled = false;
+
+            if (data.status === "PAUSED_FOR_APPROVAL") {
+                document.getElementById("approvalBanner").classList.remove("hidden");
+                document.getElementById("pendingDetails").innerText = `Tool: ${data.pending_action} | Args: ${JSON.stringify(data.pending_args)}`;
+            } else {
+                showReport(data.report);
+            }
+        });
+
+        async function sendApproval(approved) {
+            document.getElementById("approvalBanner").classList.add("hidden");
+            const res = await fetch("/api/approve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ thread_id: currentThreadId, approved })
+            });
+            const data = await res.json();
+            if (data.steps) appendTrace(data.steps);
+            showReport(data.report);
+        }
+
+        document.getElementById("approveBtn").addEventListener("click", () => sendApproval(true));
+        document.getElementById("abortBtn").addEventListener("click", () => sendApproval(false));
+
+        function appendTrace(steps) {
+            const container = document.getElementById("traceBadges");
+            steps.forEach(step => {
+                const badge = document.createElement("span");
+                badge.className = "trace-badge";
+                badge.innerText = `→ ${step}`;
+                container.appendChild(badge);
+            });
+        }
+
+        function showReport(text) {
+            document.getElementById("reportBox").classList.remove("hidden");
+            document.getElementById("reportContent").innerText = text;
+        }
+    </script>
+</body>
+</html>
